@@ -1,0 +1,6 @@
+{
+  "name": "Field Recorder Studio",
+  "description": "Professionele audio-opnamestudio met 192kHz/24-bit verwerking, real-time FFT spectrum, parametrische EQ, automatische A.I. noise canceling, geluid-helderheid optimalisatie en A.I. spraak-naar-tekst.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
