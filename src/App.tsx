@@ -4,6 +4,8 @@ import {
   Disc,
   Headphones,
   Mic,
+  Pause,
+  Play,
   Radio,
   RefreshCw,
   Sliders,
@@ -42,8 +44,12 @@ import { RecordingsLibrary } from './components/RecordingsLibrary';
 import { TranscriptionPanel } from './components/TranscriptionPanel';
 import { AutomationPanel } from './components/AutomationPanel';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { HardwareLedMeter } from './components/HardwareLedMeter';
+import { SonogramDisplay } from './components/SonogramDisplay';
 
 type BottomTab = 'library' | 'transcript' | 'automation';
+type OledMode = 'fft' | 'sonogram' | 'both';
+type HardwarePreset = 'Spraak' | 'Veld' | 'Concert' | 'Studio';
 
 function formatTimecode(sec: number): string {
   const hrs = Math.floor(sec / 3600);
@@ -112,6 +118,54 @@ export default function App() {
   const [abBypass, setAbBypass] = useState(false);
   const [enhancingClipId, setEnhancingClipId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<BottomTab>('library');
+  const [oledMode, setOledMode] = useState<OledMode>('fft');
+  const [activePreset, setActivePreset] = useState<HardwarePreset>('Spraak');
+
+  const applyPreset = (preset: HardwarePreset) => {
+    setActivePreset(preset);
+    if (preset === 'Spraak') {
+      setDspSettings((p) => ({
+        ...p,
+        lowCutHz: 120,
+        aiNoiseCancel: { ...p.aiNoiseCancel, enabled: true, mode: 'studio', reductionStrength: 78 },
+        aiClarity: { enabled: true, amount: 75, presenceBoostDb: 4.5, deMudCutDb: -3.5, airBoostDb: 2.5 },
+        eqBands: [
+          { ...p.eqBands[0], gainDb: -1.5 },
+          { ...p.eqBands[1], gainDb: -2.0 },
+          { ...p.eqBands[2], gainDb: 3.0 },
+          { ...p.eqBands[3], gainDb: 2.0 },
+        ],
+      }));
+    } else if (preset === 'Veld') {
+      setDspSettings((p) => ({
+        ...p,
+        lowCutHz: 80,
+        aiNoiseCancel: { ...p.aiNoiseCancel, enabled: true, mode: 'auto', reductionStrength: 62 },
+        aiClarity: { enabled: true, amount: 55, presenceBoostDb: 2.5, deMudCutDb: -2.0, airBoostDb: 3.0 },
+        eqBands: [
+          { ...p.eqBands[0], gainDb: 0 },
+          { ...p.eqBands[1], gainDb: -1.0 },
+          { ...p.eqBands[2], gainDb: 1.5 },
+          { ...p.eqBands[3], gainDb: 2.5 },
+        ],
+      }));
+    } else if (preset === 'Concert') {
+      setDspSettings((p) => ({
+        ...p,
+        lowCutHz: 40,
+        aiNoiseCancel: { ...p.aiNoiseCancel, enabled: false, mode: 'light', reductionStrength: 20 },
+        aiClarity: { enabled: true, amount: 30, presenceBoostDb: 1.5, deMudCutDb: -1.0, airBoostDb: 2.0 },
+        eqBands: [
+          { ...p.eqBands[0], gainDb: 1.5 },
+          { ...p.eqBands[1], gainDb: -0.5 },
+          { ...p.eqBands[2], gainDb: 1.0 },
+          { ...p.eqBands[3], gainDb: 2.0 },
+        ],
+      }));
+    } else {
+      setDspSettings(DEFAULT_DSP_SETTINGS);
+    }
+  };
 
   // Refs for Web Audio Graph
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -1005,13 +1059,13 @@ export default function App() {
           <button
             type="button"
             onClick={() => (isRecording ? stopRecording() : startRecording())}
-            className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
+            className={`px-4 py-2 text-xs font-bold rounded-lg transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
               isRecording
-                ? 'bg-rose-500 text-white hover:bg-rose-400'
-                : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                ? 'bg-slate-200 text-slate-950 hover:bg-white'
+                : 'bg-rose-600 text-white hover:bg-rose-500'
             }`}
           >
-            {isRecording ? <Square className="w-3.5 h-3.5" /> : <Disc className="w-3.5 h-3.5" />}
+            {isRecording ? <Square className="w-3.5 h-3.5 fill-current" /> : <Disc className="w-3.5 h-3.5" />}
             <span>{isRecording ? t.stopRec : t.startRec}</span>
           </button>
         </div>
@@ -1173,415 +1227,251 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Asymmetric Split Console */}
-      <main className="flex-1 w-full max-w-[1440px] mx-auto p-4 lg:p-6 flex flex-col xl:flex-row gap-5">
-        {/* Left Control & DSP Column */}
-        <aside ref={dspSectionRef} className="w-full xl:w-[370px] shrink-0 flex flex-col gap-4">
-          {/* 1. AI Noise Canceling & AI Clarity (Helderder Geluid) */}
-          <section className="bg-[#0D111A] border border-slate-800 rounded-lg p-4 flex flex-col gap-4">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-semibold text-slate-100">{t.aiNoiseTitle}</h2>
-                <p className="text-xs text-slate-400 mt-0.5">{t.aiNoiseDesc}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  setDspSettings((p) => ({
-                    ...p,
-                    aiNoiseCancel: { ...p.aiNoiseCancel, enabled: !p.aiNoiseCancel.enabled },
-                  }))
-                }
-                className={`px-2.5 py-1 text-xs font-semibold rounded border transition-colors shrink-0 ${
-                  dspSettings.aiNoiseCancel.enabled
-                    ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300'
-                    : 'border-slate-700 text-slate-400'
-                }`}
-              >
-                {dspSettings.aiNoiseCancel.enabled ? 'AAN' : 'UIT'}
-              </button>
-            </div>
-
-            <div className="grid grid-cols-4 gap-1 bg-[#080B12] border border-slate-800 rounded p-1">
-              {(['auto', 'light', 'studio', 'aggressive'] as const).map((m) => (
+      {/* Field Recorder Hardware Device Layout */}
+      <main className="flex-1 w-full max-w-[1360px] mx-auto p-3 sm:p-5 flex flex-col gap-4">
+        {/* Main Hardware Device Chassis */}
+        <div className="device-chassis rounded-xl p-3 sm:p-5 flex flex-col gap-4">
+          {/* Preset & Quick Hardware Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-700/60">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400 mr-1">
+                PRESET
+              </span>
+              {(['Spraak', 'Veld', 'Concert', 'Studio'] as const).map((preset) => (
                 <button
-                  key={m}
+                  key={preset}
                   type="button"
-                  onClick={() =>
-                    setDspSettings((p) => ({
-                      ...p,
-                      aiNoiseCancel: { ...p.aiNoiseCancel, mode: m },
-                    }))
-                  }
-                  className={`py-1 text-[11px] font-medium rounded capitalize transition-colors ${
-                    dspSettings.aiNoiseCancel.mode === m
-                      ? 'bg-slate-800 text-cyan-300'
-                      : 'text-slate-400 hover:text-slate-200'
+                  onClick={() => applyPreset(preset)}
+                  className={`px-3 py-1 text-xs font-medium rounded border transition-colors whitespace-nowrap ${
+                    activePreset === preset
+                      ? 'bg-cyan-500/20 border-cyan-500/60 text-cyan-200'
+                      : 'tactile-btn text-slate-300'
                   }`}
                 >
-                  {m}
+                  {preset}
                 </button>
               ))}
             </div>
 
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-xs">
-                <span className="text-slate-400">
-                  {language === 'nl' ? 'Ruisonderdrukking sterkte' : 'Suppression Strength'}
-                </span>
-                <span className="font-mono text-cyan-300">
-                  {dspSettings.aiNoiseCancel.reductionStrength}% · -{liveNoiseReductionDb} dB
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={dspSettings.aiNoiseCancel.reductionStrength}
-                onChange={(e) =>
-                  setDspSettings((p) => ({
-                    ...p,
-                    aiNoiseCancel: { ...p.aiNoiseCancel, reductionStrength: Number(e.target.value) },
-                  }))
-                }
-                className="studio-slider w-full"
-              />
-            </div>
-
-            <div className="border-t border-slate-800 pt-3 flex flex-col gap-3">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-slate-100">{t.aiClarityTitle}</h2>
-                  <p className="text-xs text-slate-400 mt-0.5">{t.aiClarityDesc}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setDspSettings((p) => ({
-                      ...p,
-                      aiClarity: { ...p.aiClarity, enabled: !p.aiClarity.enabled },
-                    }))
-                  }
-                  className={`px-2.5 py-1 text-xs font-semibold rounded border transition-colors shrink-0 ${
-                    dspSettings.aiClarity.enabled
-                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                      : 'border-slate-700 text-slate-400'
-                  }`}
-                >
-                  {dspSettings.aiClarity.enabled ? 'AAN' : 'UIT'}
-                </button>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-xs">
-                  <span className="text-slate-400">
-                    {language === 'nl' ? 'Helderheid & Spraakverstaanbaarheid' : 'Clarity & Presence'}
-                  </span>
-                  <span className="font-mono text-emerald-300">{dspSettings.aiClarity.amount}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={dspSettings.aiClarity.amount}
-                  onChange={(e) =>
-                    setDspSettings((p) => ({
-                      ...p,
-                      aiClarity: { ...p.aiClarity, amount: Number(e.target.value) },
-                    }))
-                  }
-                  className="studio-slider w-full"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 text-[11px] font-mono">
-                <div className="bg-[#080B12] border border-slate-800 rounded p-2">
-                  <div className="text-slate-500">De-Mud</div>
-                  <div className="text-slate-200 mt-0.5">{dspSettings.aiClarity.deMudCutDb} dB</div>
-                </div>
-                <div className="bg-[#080B12] border border-slate-800 rounded p-2">
-                  <div className="text-slate-500">Presence</div>
-                  <div className="text-cyan-300 mt-0.5">+{dspSettings.aiClarity.presenceBoostDb} dB</div>
-                </div>
-                <div className="bg-[#080B12] border border-slate-800 rounded p-2">
-                  <div className="text-slate-500">Air 11kHz</div>
-                  <div className="text-emerald-300 mt-0.5">+{dspSettings.aiClarity.airBoostDb} dB</div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleAiAcousticOptimize}
-                disabled={isAiOptimizing}
-                className="w-full py-2 px-3 text-xs font-semibold rounded border border-cyan-500/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{isAiOptimizing ? t.aiOptimizing : t.aiOptimizeBtn}</span>
-              </button>
-
-              {aiOptimizeNote && (
-                <p className="text-xs text-slate-300 bg-[#080B12] border border-slate-800 rounded p-2.5 leading-relaxed">
-                  {aiOptimizeNote}
-                </p>
-              )}
-            </div>
-          </section>
-
-          {/* 2. Parametric Recording Equalizer & Low-Cut */}
-          <section className="bg-[#0D111A] border border-slate-800 rounded-lg p-4 flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Sliders className="w-4 h-4 text-cyan-400" />
-                <h2 className="text-sm font-semibold text-slate-100">{t.eqTitle}</h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDspSettings((p) => ({ ...p, eqEnabled: !p.eqEnabled }))}
-                className={`px-2 py-0.5 text-xs font-mono rounded border ${
-                  dspSettings.eqEnabled
-                    ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
-                    : 'border-slate-700 text-slate-500'
-                }`}
-              >
-                {dspSettings.eqEnabled ? 'EQ ON' : 'BYPASS'}
-              </button>
-            </div>
-
-            <ParametricEqCurve settings={dspSettings} sampleRate={48000} />
-
-            {/* Input Gain + Low-Cut */}
-            <div className="grid grid-cols-2 gap-3 pt-1">
-              <div className="flex flex-col gap-1">
-                <div className="flex justify-between text-xs">
-                  <span className="text-slate-400 flex items-center gap-1">
-                    <Volume2 className="w-3 h-3" /> Gain
-                  </span>
-                  <span className="font-mono text-slate-200">
-                    {dspSettings.inputGainDb > 0 ? `+${dspSettings.inputGainDb}` : dspSettings.inputGainDb} dB
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={-12}
-                  max={24}
-                  step={0.5}
-                  value={dspSettings.inputGainDb}
-                  onChange={(e) =>
-                    setDspSettings((p) => ({ ...p, inputGainDb: Number(e.target.value) }))
-                  }
-                  className="studio-slider w-full mt-1"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <span className="text-xs text-slate-400">{t.lowCut}</span>
-                <select
-                  value={dspSettings.lowCutHz}
-                  onChange={(e) =>
-                    setDspSettings((p) => ({ ...p, lowCutHz: Number(e.target.value) as LowCutOption }))
-                  }
-                  className="bg-[#080B12] border border-slate-800 rounded px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-cyan-500"
-                >
-                  <option value={0}>Uit (Flat)</option>
-                  <option value={40}>40 Hz</option>
-                  <option value={80}>80 Hz</option>
-                  <option value={120}>120 Hz</option>
-                  <option value={180}>180 Hz</option>
-                  <option value={240}>240 Hz</option>
-                </select>
-              </div>
-            </div>
-
-            {/* 4-Band Parametric Gain Sliders */}
-            <div className="space-y-2.5 pt-1 border-t border-slate-800/80">
-              {dspSettings.eqBands.map((band) => (
-                <div key={band.id} className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-300 font-medium">{band.label}</span>
-                    <span className="font-mono text-slate-400">
-                      {band.freq >= 1000 ? `${(band.freq / 1000).toFixed(1)}k` : `${band.freq}Hz`} ·{' '}
-                      <span className={band.gainDb >= 0 ? 'text-cyan-300' : 'text-amber-300'}>
-                        {band.gainDb > 0 ? `+${band.gainDb}` : band.gainDb} dB
-                      </span>
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={-12}
-                    max={12}
-                    step={0.5}
-                    value={band.gainDb}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      setDspSettings((p) => ({
-                        ...p,
-                        eqBands: p.eqBands.map((b) => (b.id === band.id ? { ...b, gainDb: val } : b)),
-                      }));
-                    }}
-                    className="studio-slider w-full"
-                  />
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* 3. Learn Auto-Start / Stop from Signal */}
-          <section className="bg-[#0D111A] border border-slate-800 rounded-lg p-4 flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-slate-100">{t.autoStartTitle}</h2>
-              <button
-                type="button"
-                onClick={async () => {
-                  if (!engineRunning) await connectInputSource(selectedDeviceId);
-                  setAutoRecord((p) => ({ ...p, armed: !p.armed }));
-                }}
-                className={`px-2.5 py-1 text-xs font-semibold rounded border transition-colors ${
-                  autoRecord.armed
-                    ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
-                    : 'border-slate-700 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {autoRecord.armed ? 'ARMED' : 'UIT'}
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-mono text-slate-400">
-                Ruisvloer: <span className="text-slate-200">{autoRecord.noiseFloorDb} dBFS</span>
-              </div>
-              <button
-                type="button"
-                onClick={handleLearnSignal}
-                disabled={autoRecord.isLearning}
-                className="px-2.5 py-1 text-xs font-medium rounded border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-50"
-              >
-                {autoRecord.isLearning ? t.learning : t.learnSignal}
-              </button>
-            </div>
-
-            <div className="space-y-2">
-              <div>
-                <div className="flex justify-between text-xs mb-1">
-                  <span className="text-slate-400">{t.startThresh}</span>
-                  <span className="font-mono text-amber-300">{autoRecord.startThresholdDb} dBFS</span>
-                </div>
-                <input
-                  type="range"
-                  min={-65}
-                  max={-6}
-                  step={1}
-                  value={autoRecord.startThresholdDb}
-                  onChange={(e) =>
-                    setAutoRecord((p) => ({ ...p, startThresholdDb: Number(e.target.value) }))
-                  }
-                  className="studio-slider studio-slider-amber w-full"
-                />
-              </div>
-
-              <div>
-                <div className="flex justify-between text-xs mb-1">
-                  <span className="text-slate-400">{t.stopThresh}</span>
-                  <span className="font-mono text-slate-300">{autoRecord.stopThresholdDb} dBFS</span>
-                </div>
-                <input
-                  type="range"
-                  min={-70}
-                  max={-10}
-                  step={1}
-                  value={autoRecord.stopThresholdDb}
-                  onChange={(e) =>
-                    setAutoRecord((p) => ({ ...p, stopThresholdDb: Number(e.target.value) }))
-                  }
-                  className="studio-slider w-full"
-                />
-              </div>
-            </div>
-          </section>
-        </aside>
-
-        {/* Main Viewport Stage */}
-        <div className="flex-1 min-w-0 flex flex-col gap-4">
-          {/* Telemetry Readout & dBFS Level Strip */}
-          <div className="bg-[#0D111A] border border-slate-800 rounded-lg p-4 grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
-            <div>
-              <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
-                {isRecording
-                  ? `OPNAME · SEG #${currentSegmentIndexRef.current}`
-                  : isPlaying
-                    ? 'AFSPELEN'
-                    : engineRunning
-                      ? '● LIVE INPUT'
-                      : 'STAND-BY'}
-              </div>
-              <div
-                className={`text-3xl font-mono font-bold tabular-nums mt-0.5 ${
-                  isRecording ? 'text-amber-400' : 'text-slate-100'
-                }`}
-              >
-                {formatTimecode(isRecording ? recElapsedSec : playheadSec)}
-              </div>
-            </div>
-
-            {/* Dual Precision Peak & RMS Bar Meter */}
-            <div className="md:col-span-2 flex flex-col gap-2">
-              <div className="flex items-center justify-between text-xs font-mono">
-                <span className="text-slate-400">PEAK / RMS METER</span>
-                <span
-                  className={
-                    livePeakDb > -3
-                      ? 'text-rose-400 font-semibold'
-                      : livePeakDb > -12
-                        ? 'text-amber-300'
-                        : 'text-emerald-400'
-                  }
-                >
-                  {livePeakDb > -90 ? `${livePeakDb.toFixed(1)} dBFS` : '-∞ dBFS'}
-                </span>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="h-2.5 w-full bg-[#07090E] border border-slate-800 rounded-sm overflow-hidden">
-                  <div
-                    className={`h-full transition-all duration-75 ${
-                      livePeakDb > -3
-                        ? 'bg-rose-500'
-                        : livePeakDb > -12
-                          ? 'bg-amber-400'
-                          : 'bg-cyan-400'
-                    }`}
-                    style={{ width: `${meterPercent(livePeakDb)}%` }}
-                  />
-                </div>
-                <div className="h-1.5 w-full bg-[#07090E] border border-slate-800 rounded-sm overflow-hidden">
-                  <div
-                    className="h-full bg-emerald-500/80 transition-all duration-75"
-                    style={{ width: `${meterPercent(liveRmsDb)}%` }}
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-between text-[10px] font-mono text-slate-500">
-                <span>-64</span>
-                <span>-48</span>
-                <span>-32</span>
-                <span>-18</span>
-                <span>-6</span>
-                <span className="text-rose-400">0 dBFS</span>
-              </div>
+            <div className="flex items-center gap-2 text-xs font-mono text-slate-400 flex-wrap">
+              <span>{sampleRate / 1000} kHz / {bitDepth}-bit</span>
+              <span>·</span>
+              <span>LC {dspSettings.lowCutHz === 0 ? 'Uit' : `${dspSettings.lowCutHz}Hz`}</span>
+              <span>·</span>
+              <span className={dspSettings.aiNoiseCancel.enabled ? 'text-cyan-300' : 'text-slate-500'}>
+                AI-NC {dspSettings.aiNoiseCancel.enabled ? 'ON' : 'OFF'}
+              </span>
+              <span>·</span>
+              <span className={dspSettings.aiClarity.enabled ? 'text-emerald-300' : 'text-slate-500'}>
+                CLARITY {dspSettings.aiClarity.enabled ? `${dspSettings.aiClarity.amount}%` : 'OFF'}
+              </span>
             </div>
           </div>
 
-          {/* Real-Time FFT Spectrum Analyzer (Peak Hold + Fullscreen FFT) */}
-          <FftSpectrumAnalyzer
-            preAnalyser={dspChainRef.current?.preAnalyser ?? null}
-            postAnalyser={dspChainRef.current?.postAnalyser ?? null}
-            sampleRate={48000}
-            isActive={engineRunning || isPlaying}
-            bypassed={abBypass}
-            language={language}
-          />
+          {/* 1. LEVEL METERS AT TOP (Field Recorder Pegelanzeigen) */}
+          <div className="oled-bezel rounded-lg p-3 sm:p-4">
+            <HardwareLedMeter
+              peakDb={livePeakDb}
+              rmsDb={liveRmsDb}
+              isActive={engineRunning || isPlaying}
+            />
+          </div>
 
-          {/* Interactive Waveform, Real-Time Playhead & Playback Loop */}
+          {/* 2. CENTRAL DISPLAY SCREEN (Timecode, Format, Spectrum / Sonogram) */}
+          <div className="oled-bezel rounded-lg p-3 sm:p-4 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 pb-3">
+              <div className="flex items-baseline gap-4">
+                <span
+                  className={`text-xs font-mono font-bold tracking-wider px-2 py-0.5 rounded border ${
+                    isRecording
+                      ? 'bg-rose-500/20 border-rose-500/60 text-rose-300'
+                      : isPlaying
+                        ? 'bg-cyan-500/20 border-cyan-500/60 text-cyan-300'
+                        : engineRunning
+                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                          : 'bg-slate-900 border-slate-700 text-slate-400'
+                  }`}
+                >
+                  {isRecording
+                    ? `REC · SEG #${currentSegmentIndexRef.current}`
+                    : isPlaying
+                      ? 'PLAY'
+                      : engineRunning
+                        ? 'LIVE'
+                        : 'STBY'}
+                </span>
+
+                <div
+                  className={`text-3xl sm:text-4xl font-mono font-bold tabular-nums tracking-tight ${
+                    isRecording ? 'text-amber-400' : 'text-slate-100'
+                  }`}
+                >
+                  {formatTimecode(isRecording ? recElapsedSec : playheadSec)}
+                </div>
+              </div>
+
+              {/* OLED Screen Display Mode Switcher */}
+              <div className="flex items-center gap-1 bg-[#0B0F17] border border-slate-800 rounded p-0.5">
+                {(
+                  [
+                    { id: 'fft', label: 'Spectrum (FFT)' },
+                    { id: 'sonogram', label: 'Sonogram' },
+                    { id: 'both', label: 'Dubbel' },
+                  ] as const
+                ).map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => setOledMode(mode.id)}
+                    className={`px-2.5 py-1 text-xs font-mono rounded transition-colors whitespace-nowrap ${
+                      oledMode === mode.id
+                        ? 'bg-slate-800 text-cyan-300'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {(oledMode === 'fft' || oledMode === 'both') && (
+              <FftSpectrumAnalyzer
+                preAnalyser={dspChainRef.current?.preAnalyser ?? null}
+                postAnalyser={dspChainRef.current?.postAnalyser ?? null}
+                sampleRate={48000}
+                isActive={engineRunning || isPlaying}
+                bypassed={abBypass}
+                language={language}
+                embedded
+              />
+            )}
+
+            {(oledMode === 'sonogram' || oledMode === 'both') && (
+              <SonogramDisplay
+                analyser={dspChainRef.current?.postAnalyser ?? null}
+                sampleRate={48000}
+                isActive={engineRunning || isPlaying}
+                language={language}
+              />
+            )}
+          </div>
+
+          {/* 3. BOTTOM HARDWARE CONTROL BUTTONS: Yellow Standby/Play | Red START | Grey STOP */}
+          <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+            {/* Left: Yellow Standby / Play-Pause */}
+            <button
+              type="button"
+              onClick={async () => {
+                if (activeClip && !isRecording) {
+                  await handlePlayPause();
+                } else if (!engineRunning) {
+                  await connectInputSource(selectedDeviceId);
+                } else {
+                  setMonitorEnabled((v) => !v);
+                }
+              }}
+              className="h-14 px-2 sm:px-4 rounded-lg font-bold text-xs sm:text-sm bg-amber-400 hover:bg-amber-300 text-slate-950 border border-amber-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] transition-colors flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
+            >
+              {isPlaying ? (
+                <Pause className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+              ) : activeClip && !isRecording ? (
+                <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current shrink-0" />
+              ) : (
+                <Pause className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+              )}
+              <span className="truncate">
+                {isPlaying ? (
+                  language === 'nl' ? 'Pauze' : 'Pause'
+                ) : activeClip && !isRecording ? (
+                  <>
+                    <span className="sm:hidden">{language === 'nl' ? 'Play' : 'Play'}</span>
+                    <span className="hidden sm:inline">{language === 'nl' ? 'Start Afspelen' : 'Start Play'}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="sm:hidden">Standby</span>
+                    <span className="hidden sm:inline">Standby / Monitor</span>
+                  </>
+                )}
+              </span>
+            </button>
+
+            {/* Middle: Red START Recording */}
+            <button
+              type="button"
+              disabled={isRecording}
+              aria-pressed={isRecording}
+              onClick={() => startRecording()}
+              className={`h-14 px-2 sm:px-4 rounded-lg font-bold text-xs sm:text-base tracking-wide border transition-colors flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 ${
+                isRecording
+                  ? 'bg-rose-700/85 text-rose-100 border-rose-300/80 ring-2 ring-rose-500/40 cursor-default'
+                  : 'bg-rose-600 hover:bg-rose-500 text-white border-rose-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]'
+              }`}
+            >
+              {isRecording ? (
+                <span className="w-2.5 h-2.5 rounded-full bg-white animate-pulse shrink-0" />
+              ) : (
+                <Disc className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+              )}
+              <span className="truncate">
+                {isRecording ? (
+                  <>
+                    <span className="sm:hidden">{language === 'nl' ? 'Loopt' : 'REC'}</span>
+                    <span className="hidden sm:inline">{language === 'nl' ? 'Opname Loopt' : 'Recording'}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="sm:hidden">Start</span>
+                    <span className="hidden sm:inline">{t.startRec}</span>
+                  </>
+                )}
+              </span>
+            </button>
+
+            {/* Right: High-Contrast STOP */}
+            {(() => {
+              const canStop = isRecording || isPlaying || monitorEnabled || talkbackActive;
+              return (
+                <button
+                  type="button"
+                  disabled={!canStop}
+                  onClick={() => {
+                    if (isRecording) stopRecording();
+                    else if (isPlaying) stopPlayback();
+                    else {
+                      setMonitorEnabled(false);
+                      setTalkbackActive(false);
+                    }
+                  }}
+                  className={`h-14 px-2 sm:px-4 rounded-lg font-bold text-xs sm:text-base tracking-wide border transition-colors flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                    canStop
+                      ? 'bg-slate-200 hover:bg-white text-slate-950 border-white shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]'
+                      : 'bg-slate-800 text-slate-400 border-slate-600/70 opacity-60 cursor-not-allowed'
+                  }`}
+                >
+                  <Square className="w-4 h-4 sm:w-5 sm:h-5 fill-current shrink-0" />
+                  <span className="truncate">
+                    {isRecording ? (
+                      <>
+                        <span className="sm:hidden">Stop</span>
+                        <span className="hidden sm:inline">{t.stopRec}</span>
+                      </>
+                    ) : isPlaying ? (
+                      <>
+                        <span className="sm:hidden">Stop</span>
+                        <span className="hidden sm:inline">{language === 'nl' ? 'Stop Afspelen' : 'Stop Play'}</span>
+                      </>
+                    ) : (
+                      'Stop'
+                    )}
+                  </span>
+                </button>
+              );
+            })()}
+          </div>
+
+          {/* Interactive Waveform, Real-Time Playhead & Tactile Hardware Transport */}
           <WaveformTransport
             activeClip={activeClip}
             isRecording={isRecording}
@@ -1636,10 +1526,332 @@ export default function App() {
             language={language}
           />
 
-          {/* Bottom Workspace Tabs */}
+          {/* Hardware Parameter Rack: Two Balanced Modules */}
+          <div ref={dspSectionRef} className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Left Rack Module: AI Noise Canceling, AI Clarity & Auto-Start/Stop */}
+            <div className="device-module rounded-lg p-4 flex flex-col gap-4">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-100">{t.aiNoiseTitle}</h2>
+                  <p className="text-xs text-slate-400 mt-0.5">{t.aiNoiseDesc}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDspSettings((p) => ({
+                      ...p,
+                      aiNoiseCancel: { ...p.aiNoiseCancel, enabled: !p.aiNoiseCancel.enabled },
+                    }))
+                  }
+                  className={`px-2.5 py-1 text-xs font-semibold rounded border transition-colors shrink-0 ${
+                    dspSettings.aiNoiseCancel.enabled
+                      ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300'
+                      : 'border-slate-700 text-slate-400'
+                  }`}
+                >
+                  {dspSettings.aiNoiseCancel.enabled ? 'AAN' : 'UIT'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-4 gap-1 bg-[#0B0F17] border border-slate-800 rounded p-1">
+                {(['auto', 'light', 'studio', 'aggressive'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() =>
+                      setDspSettings((p) => ({
+                        ...p,
+                        aiNoiseCancel: { ...p.aiNoiseCancel, mode: m },
+                      }))
+                    }
+                    className={`py-1 text-[11px] font-medium rounded capitalize transition-colors ${
+                      dspSettings.aiNoiseCancel.mode === m
+                        ? 'bg-slate-800 text-cyan-300'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-xs">
+                  <span className="text-slate-400">
+                    {language === 'nl' ? 'Ruisonderdrukking sterkte' : 'Suppression Strength'}
+                  </span>
+                  <span className="font-mono text-cyan-300">
+                    {dspSettings.aiNoiseCancel.reductionStrength}% · -{liveNoiseReductionDb} dB
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={dspSettings.aiNoiseCancel.reductionStrength}
+                  onChange={(e) =>
+                    setDspSettings((p) => ({
+                      ...p,
+                      aiNoiseCancel: { ...p.aiNoiseCancel, reductionStrength: Number(e.target.value) },
+                    }))
+                  }
+                  className="studio-slider w-full"
+                />
+              </div>
+
+              {/* AI Clarity (Geluid Helderder) */}
+              <div className="border-t border-slate-800 pt-3 flex flex-col gap-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold text-slate-100">{t.aiClarityTitle}</h2>
+                    <p className="text-xs text-slate-400 mt-0.5">{t.aiClarityDesc}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDspSettings((p) => ({
+                        ...p,
+                        aiClarity: { ...p.aiClarity, enabled: !p.aiClarity.enabled },
+                      }))
+                    }
+                    className={`px-2.5 py-1 text-xs font-semibold rounded border transition-colors shrink-0 ${
+                      dspSettings.aiClarity.enabled
+                        ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                        : 'border-slate-700 text-slate-400'
+                    }`}
+                  >
+                    {dspSettings.aiClarity.enabled ? 'AAN' : 'UIT'}
+                  </button>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-400">
+                      {language === 'nl' ? 'Helderheid & Spraakverstaanbaarheid' : 'Clarity & Presence'}
+                    </span>
+                    <span className="font-mono text-emerald-300">{dspSettings.aiClarity.amount}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={dspSettings.aiClarity.amount}
+                    onChange={(e) =>
+                      setDspSettings((p) => ({
+                        ...p,
+                        aiClarity: { ...p.aiClarity, amount: Number(e.target.value) },
+                      }))
+                    }
+                    className="studio-slider w-full"
+                  />
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-[11px] font-mono">
+                  <div className="bg-[#0B0F17] border border-slate-800 rounded p-2">
+                    <div className="text-slate-500">De-Mud</div>
+                    <div className="text-slate-200 mt-0.5">{dspSettings.aiClarity.deMudCutDb} dB</div>
+                  </div>
+                  <div className="bg-[#0B0F17] border border-slate-800 rounded p-2">
+                    <div className="text-slate-500">Presence</div>
+                    <div className="text-cyan-300 mt-0.5">+{dspSettings.aiClarity.presenceBoostDb} dB</div>
+                  </div>
+                  <div className="bg-[#0B0F17] border border-slate-800 rounded p-2">
+                    <div className="text-slate-500">Air 11kHz</div>
+                    <div className="text-emerald-300 mt-0.5">+{dspSettings.aiClarity.airBoostDb} dB</div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleAiAcousticOptimize}
+                  disabled={isAiOptimizing}
+                  className="w-full py-2 px-3 text-xs font-semibold rounded border border-cyan-500/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{isAiOptimizing ? t.aiOptimizing : t.aiOptimizeBtn}</span>
+                </button>
+
+                {aiOptimizeNote && (
+                  <p className="text-xs text-slate-300 bg-[#0B0F17] border border-slate-800 rounded p-2.5 leading-relaxed">
+                    {aiOptimizeNote}
+                  </p>
+                )}
+              </div>
+
+              {/* Learn Auto-Start / Stop */}
+              <div className="border-t border-slate-800 pt-3 flex flex-col gap-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-slate-100">{t.autoStartTitle}</h2>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!engineRunning) await connectInputSource(selectedDeviceId);
+                      setAutoRecord((p) => ({ ...p, armed: !p.armed }));
+                    }}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded border transition-colors ${
+                      autoRecord.armed
+                        ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+                        : 'border-slate-700 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {autoRecord.armed ? 'ARMED' : 'UIT'}
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-mono text-slate-400">
+                    Ruisvloer: <span className="text-slate-200">{autoRecord.noiseFloorDb} dBFS</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleLearnSignal}
+                    disabled={autoRecord.isLearning}
+                    className="tactile-btn px-2.5 py-1 text-xs font-medium rounded text-slate-200 disabled:opacity-50"
+                  >
+                    {autoRecord.isLearning ? t.learning : t.learnSignal}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span className="text-slate-400">{t.startThresh}</span>
+                      <span className="font-mono text-amber-300">{autoRecord.startThresholdDb} dB</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-65}
+                      max={-6}
+                      step={1}
+                      value={autoRecord.startThresholdDb}
+                      onChange={(e) =>
+                        setAutoRecord((p) => ({ ...p, startThresholdDb: Number(e.target.value) }))
+                      }
+                      className="studio-slider studio-slider-amber w-full"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span className="text-slate-400">{t.stopThresh}</span>
+                      <span className="font-mono text-slate-300">{autoRecord.stopThresholdDb} dB</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-70}
+                      max={-10}
+                      step={1}
+                      value={autoRecord.stopThresholdDb}
+                      onChange={(e) =>
+                        setAutoRecord((p) => ({ ...p, stopThresholdDb: Number(e.target.value) }))
+                      }
+                      className="studio-slider w-full"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Rack Module: Parametric Recording EQ & Low-Cut */}
+            <div className="device-module rounded-lg p-4 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sliders className="w-4 h-4 text-cyan-400" />
+                  <h2 className="text-sm font-semibold text-slate-100">{t.eqTitle}</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDspSettings((p) => ({ ...p, eqEnabled: !p.eqEnabled }))}
+                  className={`px-2 py-0.5 text-xs font-mono rounded border ${
+                    dspSettings.eqEnabled
+                      ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                      : 'border-slate-700 text-slate-500'
+                  }`}
+                >
+                  {dspSettings.eqEnabled ? 'EQ ON' : 'BYPASS'}
+                </button>
+              </div>
+
+              <ParametricEqCurve settings={dspSettings} sampleRate={48000} />
+
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <div className="flex flex-col gap-1">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-400 flex items-center gap-1">
+                      <Volume2 className="w-3 h-3" /> Input Gain
+                    </span>
+                    <span className="font-mono text-slate-200">
+                      {dspSettings.inputGainDb > 0 ? `+${dspSettings.inputGainDb}` : dspSettings.inputGainDb} dB
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-12}
+                    max={24}
+                    step={0.5}
+                    value={dspSettings.inputGainDb}
+                    onChange={(e) =>
+                      setDspSettings((p) => ({ ...p, inputGainDb: Number(e.target.value) }))
+                    }
+                    className="studio-slider w-full mt-1"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <span className="text-xs text-slate-400">{t.lowCut}</span>
+                  <select
+                    value={dspSettings.lowCutHz}
+                    onChange={(e) =>
+                      setDspSettings((p) => ({ ...p, lowCutHz: Number(e.target.value) as LowCutOption }))
+                    }
+                    className="bg-[#0B0F17] border border-slate-800 rounded px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-cyan-500"
+                  >
+                    <option value={0}>Uit (Flat)</option>
+                    <option value={40}>40 Hz</option>
+                    <option value={80}>80 Hz</option>
+                    <option value={120}>120 Hz</option>
+                    <option value={180}>180 Hz</option>
+                    <option value={240}>240 Hz</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-3 pt-2 border-t border-slate-800/80">
+                {dspSettings.eqBands.map((band) => (
+                  <div key={band.id} className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-slate-300 font-medium">{band.label}</span>
+                      <span className="font-mono text-slate-400">
+                        {band.freq >= 1000 ? `${(band.freq / 1000).toFixed(1)}k` : `${band.freq}Hz`} · Q {band.q.toFixed(1)} ·{' '}
+                        <span className={band.gainDb >= 0 ? 'text-cyan-300' : 'text-amber-300'}>
+                          {band.gainDb > 0 ? `+${band.gainDb}` : band.gainDb} dB
+                        </span>
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-12}
+                      max={12}
+                      step={0.5}
+                      value={band.gainDb}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        setDspSettings((p) => ({
+                          ...p,
+                          eqBands: p.eqBands.map((b) => (b.id === band.id ? { ...b, gainDb: val } : b)),
+                        }));
+                      }}
+                      className="studio-slider w-full"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom Media, MP3 Export, Speech-to-Text & Automation Deck */}
           <section
             ref={bottomTabsRef}
-            className="bg-[#0D111A] border border-slate-800 rounded-lg p-4 flex flex-col gap-4"
+            className="device-module rounded-lg p-4 flex flex-col gap-4"
           >
             <div className="flex flex-wrap items-center gap-1 border-b border-slate-800 pb-3">
               {(

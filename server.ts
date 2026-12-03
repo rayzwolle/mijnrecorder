@@ -8,6 +8,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import http from 'node:http';
 import { createServer as createViteServer } from 'vite';
 
 const execFileAsync = promisify(execFile);
@@ -465,9 +466,14 @@ app.get('/api/tasker/poll', (_req: Request, res: Response) => {
 });
 
 async function startServer() {
+  const httpServer = http.createServer(app);
+
   if (!isProd) {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -479,7 +485,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Field Recorder Studio server running on http://0.0.0.0:${PORT}`);
   });
 }

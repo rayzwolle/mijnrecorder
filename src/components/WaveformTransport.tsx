@@ -241,17 +241,29 @@ export const WaveformTransport: React.FC<WaveformTransportProps> = ({
             onClick={onPlayPause}
             className="px-3.5 py-1.5 text-xs font-semibold rounded bg-cyan-500 text-slate-950 hover:bg-cyan-400 disabled:opacity-40 disabled:pointer-events-none transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
-            {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-            <span>{isPlaying ? 'Pauze' : 'Play'}</span>
+            {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+            <span>
+              {isPlaying
+                ? language === 'nl'
+                  ? 'Pauze'
+                  : 'Pause'
+                : language === 'nl'
+                  ? 'Start Afspelen'
+                  : 'Start Play'}
+            </span>
           </button>
 
           <button
             type="button"
             disabled={!activeClip || isRecording}
             onClick={onStopPlayback}
-            className="px-2.5 py-1.5 text-xs font-medium rounded border border-slate-700 bg-slate-800/80 text-slate-200 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className={`px-3 py-1.5 text-xs font-semibold rounded border transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-40 disabled:pointer-events-none ${
+              isPlaying
+                ? 'bg-slate-200 border-white text-slate-950 hover:bg-white'
+                : 'border-slate-700 bg-slate-800/80 text-slate-200 hover:bg-slate-700'
+            }`}
           >
-            <Square className="w-3.5 h-3.5" />
+            <Square className="w-3.5 h-3.5 fill-current" />
             <span>Stop</span>
           </button>
         </div>

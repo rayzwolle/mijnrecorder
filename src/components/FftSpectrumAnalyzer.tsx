@@ -10,6 +10,7 @@ interface FftSpectrumAnalyzerProps {
   isActive: boolean;
   bypassed: boolean;
   language: Language;
+  embedded?: boolean;
 }
 
 const FREQ_TICKS = [30, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
@@ -22,6 +23,7 @@ export const FftSpectrumAnalyzer: React.FC<FftSpectrumAnalyzerProps> = ({
   isActive,
   bypassed,
   language,
+  embedded = false,
 }) => {
   const t = getCopy(language);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -305,8 +307,10 @@ export const FftSpectrumAnalyzer: React.FC<FftSpectrumAnalyzerProps> = ({
       ref={containerRef}
       className={
         isFullscreen
-          ? 'fixed inset-0 z-50 bg-[#07090E] p-4 flex flex-col gap-3'
-          : 'bg-[#0D111A] border border-slate-800 rounded-lg p-3 flex flex-col gap-2'
+          ? 'fixed inset-0 z-50 bg-[#05080E] p-4 flex flex-col gap-3'
+          : embedded
+            ? 'flex flex-col gap-2'
+            : 'bg-[#0D111A] border border-slate-800 rounded-lg p-3 flex flex-col gap-2'
       }
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
